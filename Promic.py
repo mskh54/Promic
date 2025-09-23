@@ -5,7 +5,8 @@ import os
 from PIL import Image
 import serial.tools.list_ports
 import sys
-import ctypes
+import webbrowser
+
 
 if os.name == 'nt':  # فقط برای ویندوز
     CREATE_NO_WINDOW = 0x08000000
@@ -346,6 +347,197 @@ class ESPProgrammerFrame(ctk.CTkFrame):
     def start_program_shortcut(self, event):
         self.program_device()
 
+class SerialMonitorFrame(ctk.CTkFrame):
+    def __init__(self, master, *args, **kwargs):
+        super().__init__(master, *args, **kwargs)
+        self.ser = None
+        self.serial_connected = False
+
+        self.selected_port = ctk.StringVar()
+        self.selected_baud = ctk.StringVar(value="115200")
+
+        top_frame = ctk.CTkFrame(self)
+        top_frame.pack(fill="x", pady=10, padx=10)
+
+        ctk.CTkLabel(top_frame, text="Port:").pack(side="left", padx=(5,2))
+        self.port_menu = ctk.CTkOptionMenu(top_frame, variable=self.selected_port, values=self.get_ports())
+        self.port_menu.pack(side="left", fill="x", expand=True, padx=(0,5))
+
+        refresh_btn = ctk.CTkButton(top_frame, text="🔄 Refresh", width=80, command=self.refresh_ports)
+        refresh_btn.pack(side="left", padx=5)
+        self.common_baudrates = [
+            "300", "1200", "2400", "4800", "9600", "14400", "19200", "28800",
+            "38400", "57600", "115200", "128000", "230400", "256000", "460800", "921600"
+        ]
+        ctk.CTkLabel(top_frame, text="Baudrate:").pack(side="left", padx=(5,2))
+        self.baud_menu = ctk.CTkOptionMenu(top_frame, variable=self.selected_baud, values=self.common_baudrates)
+        self.baud_menu.pack(side="left", padx=(0,5))
+
+        self.connect_btn = ctk.CTkButton(top_frame, text="Connect", command=self.toggle_connection)
+        self.connect_btn.pack(side="left", padx=5)
+
+        self.log_textbox = ctk.CTkTextbox(self)
+        self.log_textbox.pack(fill="both", expand=True, pady=10, padx=10)
+        self.log_textbox.tag_config("info", foreground="Green")
+        self.log_textbox.tag_config("errore", foreground="Red")
+        self.log_textbox.tag_config("sent", foreground="Blue")
+
+        send_frame = ctk.CTkFrame(self)
+        send_frame.pack(fill="x", pady=5, padx=10)
+        self.send_entry = ctk.CTkEntry(send_frame)
+        self.send_entry.pack(side="left", fill="x", expand=True, padx=(0,5))
+        send_btn = ctk.CTkButton(send_frame, text="Send", command=self.send_data)
+        send_btn.pack(side="left", padx=5)
+        clear_btn = ctk.CTkButton(send_frame, text="Clear Log", command=self.clear_log)
+        clear_btn.pack(side="left", padx=5)
+
+        self.after(100, self.read_serial)
+
+    def get_ports(self):
+        ports = [port.device for port in serial.tools.list_ports.comports()]
+        return ports if ports else ["No Ports"]
+
+    def refresh_ports(self):
+        ports = self.get_ports()
+        self.port_menu.configure(values=ports)
+        if ports:
+            self.log_textbox.insert("end", f"⚡ Ports refreshed: {', '.join(ports)}\n", "info")
+            self.log_textbox.see("end")
+            self.update()
+
+    def toggle_connection(self):
+        if not self.serial_connected:
+            port = self.selected_port.get()
+            baud = self.selected_baud.get()
+            if port == "No Ports":
+                messagebox.showwarning("Warning", "No COM port selected!")
+                return
+            try:
+                self.ser = serial.Serial(port, baudrate=int(baud), timeout=0.1)
+                self.serial_connected = True
+                self.connect_btn.configure(text="Disconnect", fg_color="red")
+                self.log_textbox.insert("end", f"⚡ Connected to {port} at {baud} baud\n", "info")
+                self.log_textbox.see("end")
+            except Exception as e:
+                messagebox.showerror("Error", str(e))
+        else:
+            if self.ser and self.ser.is_open:
+                self.ser.close()
+            self.serial_connected = False
+            self.connect_btn.configure(text="Connect", fg_color="Green")
+
+            self.log_textbox.insert("end", "⚡ Disconnected\n", "info")
+            self.log_textbox.see("end")
+
+    def send_data(self):
+        if self.serial_connected and self.ser and self.ser.is_open:
+            data = self.send_entry.get()
+            if data:
+                self.ser.write(data.encode())
+                self.log_textbox.insert("end", f"Sent: {data}\n", "sent")
+                self.send_entry.delete(0, "end")
+                self.log_textbox.see("end")
+        else:
+            messagebox.showwarning("Warning", "Serial not connected!")
+
+    def read_serial(self):
+        if self.serial_connected and self.ser and self.ser.in_waiting:
+            try:
+                data = self.ser.read(self.ser.in_waiting).decode(errors="ignore")
+                if data:
+                    self.log_textbox.insert("end", data, "transparent")
+                    self.log_textbox.see("end")
+            except Exception as e:
+                self.log_textbox.insert("end", f"Error reading serial: {str(e)}\n", "errore")
+                self.log_textbox.see("end")
+        self.after(100, self.read_serial)
+
+    def clear_log(self):
+        self.log_textbox.delete("1.0", "end")
+
+class HomeFrame(ctk.CTkFrame):
+    def __init__(self, master, large_image_path, github_icon_path, version="v1.0"):
+        super().__init__(master, corner_radius=0, fg_color="transparent")
+        
+        # Grid configuration
+        self.grid_rowconfigure(0, weight=0)   # عکس
+        self.grid_rowconfigure(1, weight=0)   # توضیحات
+        self.grid_rowconfigure(2, weight=1)   # فضای خالی برای هل دادن فوتر به پایین
+        self.grid_columnconfigure(0, weight=1)
+
+        # ===== تصویر خوش‌آمد =====
+        if os.path.exists(large_image_path):
+            self.large_image = ctk.CTkImage(Image.open(large_image_path), size=(500, 150))
+        else:
+            self.large_image = None
+        home_label = ctk.CTkLabel(self, text="", image=self.large_image)
+        home_label.grid(row=0, column=0, padx=20, pady=(20,10))
+
+        # ===== متن توضیحی =====
+        home_text = ctk.CTkLabel(
+            self,
+            text=(
+                f"Welcome to Promic Version:{version} \n\n"
+                "STM32 Programmer:\n"
+                "- Select a HEX or BIN file and flash it to your STM32 device via SWD.\n"
+                "- Verify and reset the device automatically.\n"
+                "- Erase the flash memory if needed.\n"
+                "- View detailed logs of programming operations.\n\n"
+                "ESP Programmer:\n"
+                "- Supports both ESP32 and ESP8266.\n"
+                "- Select firmware and optional SPIFFS files.\n"
+                "- Choose the correct COM port and baudrate.\n"
+                "- Program the device and monitor progress in real-time.\n\n"
+                "Serial Monitor:\n"
+                "- Connect to any serial device via COM port.\n"
+                "- Set baudrate and send/receive custom commands.\n"
+                "- View live data logs and clear them when necessary.\n"
+                "- Monitor connection status and reconnect as needed."
+            ),
+            font=ctk.CTkFont(size=14),
+            justify="left"
+        )
+        home_text.grid(row=1, column=0, padx=20, pady=(0,10), sticky="w")
+
+        # ===== فوتر =====
+        footer_frame = ctk.CTkFrame(self, fg_color="transparent")
+        footer_frame.grid(row=2, column=0, sticky="s")
+
+        # # ورژن نرم‌افزار
+        # version_label = ctk.CTkLabel(
+        #     footer_frame,
+        #     text=f"Version: {version} \t",
+        #     font=ctk.CTkFont(size=14, slant="italic")
+        # )
+        # version_label.pack(side="left", padx=(0,10))
+
+        # لینک گیت‌هاب با آیکون
+        github_url = "https://github.com/mskh54/Promic"  # لینک خودتان را اینجا بگذارید
+        if os.path.exists(github_icon_path):
+            github_icon = ctk.CTkImage(Image.open(github_icon_path), size=(20,20))
+        else:
+            github_icon = None
+
+        github_label = ctk.CTkLabel(
+            footer_frame,
+            text="GitHub Repository",
+            image=github_icon,
+            compound="left",
+            text_color="cyan",
+            cursor="hand2",
+            font=ctk.CTkFont(size=14)
+        )
+        github_label.pack(side="left")
+        github_label.bind("<Button-1>", lambda e: webbrowser.open_new(github_url))
+
+                # فوتر
+        self.home_footer = ctk.CTkLabel(
+            self,
+            text="Design by Mohammad Sadegh Khodadadi ",
+            font=ctk.CTkFont(size=13, slant="italic")
+        )
+        self.home_footer.grid(row=3, column=0, padx=20, pady=(10,20), sticky="s")
+
 # ---------------- Main App ----------------
 class App(ctk.CTk):
     def __init__(self):
@@ -368,63 +560,46 @@ class App(ctk.CTk):
         self.image_icon_HOME = ctk.CTkImage(Image.open(resource_path("test_images/home_dark.png")), size=(20, 20))
         self.image_icon_STM = ctk.CTkImage(Image.open(resource_path("test_images/STM1.png")), size=(20, 20))
         self.image_icon_ESP = ctk.CTkImage(Image.open(resource_path("test_images/esp.png")), size=(25, 25))
+        self.image_icon_serial = ctk.CTkImage(Image.open(resource_path("test_images/serial.png")), size=(25, 25))
 
 
         # Sidebar
         self.navigation_frame = ctk.CTkFrame(self, corner_radius=0)
         self.navigation_frame.grid(row=0, column=0, sticky="nsew")
-        self.navigation_frame.grid_rowconfigure(4, weight=1)
+        self.navigation_frame.grid_rowconfigure(5, weight=1)
 
         self.navigation_frame_label = ctk.CTkLabel(self.navigation_frame, text="  MENU",
                                                    compound="left", font=ctk.CTkFont(size=15, weight="bold"))
         self.navigation_frame_label.grid(row=0, column=0, padx=20, pady=20)
 
-        self.home_button = ctk.CTkButton(self.navigation_frame, text="Home",image=self.image_icon_HOME, command=self.home_button_event)
-        self.home_button.grid(row=1, column=0, sticky="ew")
+        self.home_button = ctk.CTkButton(self.navigation_frame, text="Home",image=self.image_icon_HOME, command=self.home_button_event ,anchor="w")
+        self.home_button.grid(row=1, column=0, sticky="w", padx=5, pady=5)
 
-        self.frame_2_button = ctk.CTkButton(self.navigation_frame, text="STM32 Programmer",image=self.image_icon_STM, command=self.frame_2_button_event)
-        self.frame_2_button.grid(row=2, column=0, sticky="ew")
+        self.frame_2_button = ctk.CTkButton(self.navigation_frame, text="STM32 Programmer",image=self.image_icon_STM, command=self.frame_2_button_event,anchor="w")
+        self.frame_2_button.grid(row=2, column=0, sticky="w", padx=5, pady=5)
 
-        self.frame_3_button = ctk.CTkButton(self.navigation_frame, text="ESP Programer",image=self.image_icon_ESP, command=self.frame_3_button_event)
-        self.frame_3_button.grid(row=3, column=0, sticky="ew")
+        self.frame_3_button = ctk.CTkButton(self.navigation_frame, text="ESP Programer",image=self.image_icon_ESP, command=self.frame_3_button_event,anchor="w")
+        self.frame_3_button.grid(row=3, column=0, sticky="w", padx=5, pady=5)
+
+        self.frame_4_button = ctk.CTkButton(self.navigation_frame, text="Serial Monitor",image=self.image_icon_serial, command=self.frame_4_button_event,anchor="w")
+        self.frame_4_button.grid(row=4, column=0, sticky="w", padx=5, pady=5)
 
         self.appearance_mode_menu = ctk.CTkOptionMenu(self.navigation_frame, values=["Dark", "Light", "System"],
                                                       command=self.change_appearance_mode_event)
         self.appearance_mode_menu.grid(row=6, column=0, padx=20, pady=20, sticky="s")
 
         # --- Frames ---
-        # Home Frame
-        self.home_frame = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
-        self.home_frame.grid_rowconfigure(0, weight=0)   # عکس
-        self.home_frame.grid_rowconfigure(1, weight=0)   # توضیحات
-        self.home_frame.grid_rowconfigure(2, weight=1)   # فضای خالی برای هل دادن فوتر به پایین
-        self.home_frame.grid_columnconfigure(0, weight=1)
 
-        # عکس خوشامد
-        home_label = ctk.CTkLabel(self.home_frame, text="", image=self.large_test_image)
-        home_label.grid(row=0, column=0, padx=20, pady=(20,10))
+        # مسیرها
+        large_image_path =resource_path("test_images/welcom.png") 
+        github_icon_path =resource_path("test_images/github.png") 
 
-        home_text = ctk.CTkLabel(
-         self.home_frame,
-        text="This application allows you to easily program STM32 microcontrollers.\n"
-         "From the left menu, go to the STM section to select a HEX or BIN file\n"
-         "and flash it to your device. You can also view the programming log\n"
-         "and clear it whenever needed.",
-        font=ctk.CTkFont(size=14),
-        justify="center"
-        )
-        home_text.grid(row=1, column=0, padx=20, pady=(0,20))
-        
-        home_footer = ctk.CTkLabel(
-            self.home_frame,
-            text="Design by Mohammad Sadegh Khodadadi ",
-            font=ctk.CTkFont(size=14, slant="italic")
-        )
-        home_footer.grid(row=2, column=0, padx=20, pady=(10,20), sticky="s")
+        # جایگزین Home Frame
+        self.home_frame = HomeFrame(self, large_image_path, github_icon_path, version="1.1.0")
+        self.home_frame.grid(row=0, column=1, sticky="nsew")
 
         # STM32 Programmer Frame (frame_2)
-        # ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # یک سطح بالاتر از GUI
-        # CLI_PATH = os.path.join(ROOT_DIR, "bin", "STM32_Programmer_CLI.exe")
+
         CLI_PATH = resource_path("bin/STM32_Programmer_CLI.exe")
 
         self.second_frame = STM32ProgrammerFrame(self, CLI_PATH)
@@ -432,9 +607,13 @@ class App(ctk.CTk):
         # Frame 3
         self.third_frame = ESPProgrammerFrame(self)
 
+        self.four_frame = SerialMonitorFrame(self)
+
         # اتصال کلید P به start_program
         self.bind("<p>", lambda event: self.third_frame.program_device())
         self.bind("<P>", lambda event: self.third_frame.program_device())
+
+        self.bind("<F8>", lambda event: self.second_frame.program_device())
 
         # Default frame
         self.select_frame_by_name("home")
@@ -443,10 +622,12 @@ class App(ctk.CTk):
         self.home_button.configure(fg_color=("gray75", "gray25") if name == "home" else "transparent")
         self.frame_2_button.configure(fg_color=("gray75", "gray25") if name == "frame_2" else "transparent")
         self.frame_3_button.configure(fg_color=("gray75", "gray25") if name == "frame_3" else "transparent")
+        self.frame_4_button.configure(fg_color=("gray75", "gray25") if name == "frame_4" else "transparent")
 
         self.home_frame.grid_forget()
         self.second_frame.grid_forget()
         self.third_frame.grid_forget()
+        self.four_frame.grid_forget()
 
         if name == "home":
             self.home_frame.grid(row=0, column=1, sticky="nsew")
@@ -454,6 +635,8 @@ class App(ctk.CTk):
             self.second_frame.grid(row=0, column=1, sticky="nsew")
         elif name == "frame_3":
             self.third_frame.grid(row=0, column=1, sticky="nsew")
+        elif name == "frame_4":
+            self.four_frame.grid(row=0, column=1, sticky="nsew")
 
     def home_button_event(self):
         self.select_frame_by_name("home")
@@ -463,6 +646,9 @@ class App(ctk.CTk):
 
     def frame_3_button_event(self):
         self.select_frame_by_name("frame_3")
+
+    def frame_4_button_event(self):
+        self.select_frame_by_name("frame_4")
 
     def change_appearance_mode_event(self, new_appearance_mode):
         ctk.set_appearance_mode(new_appearance_mode)
