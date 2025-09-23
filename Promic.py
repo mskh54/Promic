@@ -62,7 +62,16 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
 
     # ---------------- Helper Methods ----------------
     def choose_file(self):
-        file_path = filedialog.askopenfilename(filetypes=[("HEX files", "*.hex"), ("BIN files", "*.bin")])
+        # file_path = filedialog.askopenfilename(filetypes=[("HEX files", "*.hex"), ("BIN files", "*.bin")])
+        file_path = filedialog.askopenfilename(
+            filetypes=[
+                ("BIN and HEX files", "*.bin *.hex"),
+                ("BIN files", "*.bin"),
+                ("HEX files", "*.hex"),
+                ("All files", "*.*")
+            ]
+        )
+
         if file_path:
             self.selected_file.set(file_path)
 
@@ -108,17 +117,41 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
             messagebox.showerror("Error", str(e))
 
     # ---------------- Programming ----------------
+    # def program_device(self):
+    #     if not self.selected_file.get():
+    #         messagebox.showwarning("Warning", "Please select HEX/BIN file!")
+    #         return
+
+    #     command = [
+    #         resource_path(self.cli_path),  # مسیر صحیح CLI در exe
+    #         "-c", "port=SWD", "freq=4000",
+    #         "-w", self.selected_file.get(),
+    #         "-v", "-rst"
+    #     ]
+    #     self.run_command(command, "Programming completed ✅", "Programming failed ❌")
     def program_device(self):
         if not self.selected_file.get():
             messagebox.showwarning("Warning", "Please select HEX/BIN file!")
             return
 
-        command = [
-            resource_path(self.cli_path),  # مسیر صحیح CLI در exe
-            "-c", "port=SWD", "freq=4000",
-            "-w", self.selected_file.get(),
-            "-v", "-rst"
-        ]
+        file_path = self.selected_file.get()
+
+        # اگر فایل bin بود باید آدرس شروع بدیم
+        if file_path.lower().endswith(".bin"):
+            command = [
+                resource_path(self.cli_path),
+                "-c", "port=SWD", "freq=4000",
+                "-w", file_path, "0x08000000",
+                "-v", "-rst"
+            ]
+        else:  # فایل hex
+            command = [
+                resource_path(self.cli_path),
+                "-c", "port=SWD", "freq=4000",
+                "-w", file_path,
+                "-v", "-rst"
+            ]
+
         self.run_command(command, "Programming completed ✅", "Programming failed ❌")
 
     # ---------------- Erase Flash ----------------
