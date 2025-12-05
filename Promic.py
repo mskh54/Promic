@@ -53,6 +53,10 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
         # ===== Log Textbox =====
         self.log_textbox = ctk.CTkTextbox(self)
         self.log_textbox.pack(fill="both", expand=True, pady=10, padx=20)
+        self.log_textbox.focus_set()
+        self.log_textbox.bind("<Control-c>", self.copy_selected_text)
+        self.log_textbox.bind("<Control-C>", self.copy_selected_text)
+
         self.log_textbox.tag_config("COMPLET", foreground="green")
         self.log_textbox.tag_config("stderr", foreground="red")
         self.log_textbox.tag_config("info", foreground="cyan")
@@ -75,6 +79,14 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
 
         if file_path:
             self.selected_file.set(file_path)
+
+    def copy_selected_text(self, event=None):
+        try:
+            selected = self.log_textbox.get("sel.first", "sel.last")
+            self.clipboard_clear()
+            self.clipboard_append(selected)
+        except:
+            pass
 
     def clear_log(self):
         self.log_textbox.delete("1.0", "end")
@@ -117,19 +129,6 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
             self.log_textbox.insert("end", str(e), "stderr")
             messagebox.showerror("Error", str(e))
 
-    # ---------------- Programming ----------------
-    # def program_device(self):
-    #     if not self.selected_file.get():
-    #         messagebox.showwarning("Warning", "Please select HEX/BIN file!")
-    #         return
-
-    #     command = [
-    #         resource_path(self.cli_path),  # مسیر صحیح CLI در exe
-    #         "-c", "port=SWD", "freq=4000",
-    #         "-w", self.selected_file.get(),
-    #         "-v", "-rst"
-    #     ]
-    #     self.run_command(command, "Programming completed ✅", "Programming failed ❌")
     def program_device(self):
         if not self.selected_file.get():
             messagebox.showwarning("Warning", "Please select HEX/BIN file!")
@@ -170,15 +169,19 @@ class STM32ProgrammerFrame(ctk.CTkFrame):
 class ESPProgrammerFrame(ctk.CTkFrame):
     def __init__(self, master, *args, **kwargs):
         super().__init__(master, *args, **kwargs)
+        self.selected_bootloader = ctk.StringVar()
+        self.selected_OTA = ctk.StringVar()
+        self.selected_partition = ctk.StringVar()
         self.selected_firmware = ctk.StringVar()
         self.selected_spiffs = ctk.StringVar()
+
         self.selected_spiffs_addr = ctk.StringVar()
         self.selected_port = ctk.StringVar()
         self.selected_chip = ctk.StringVar(value="ESP32")
         self.selected_baud = ctk.StringVar(value="921600")
 
         # ===== Header Image =====
-        self.header_image = ctk.CTkImage(Image.open(resource_path("test_images/espressif-seeklogo.png")), size=(600, 120))
+        self.header_image = ctk.CTkImage(Image.open(resource_path("test_images/espressif-seeklogo.png")), size=(600, 100))
         header_label = ctk.CTkLabel(self, image=self.header_image, text="")
         header_label.pack(pady=(10,5))
 
@@ -201,14 +204,11 @@ class ESPProgrammerFrame(ctk.CTkFrame):
         refresh_btn = ctk.CTkButton(self.config_frame, text="🔄 Refresh", width=80, command=self.refresh_ports)
         refresh_btn.pack(side="left", padx=5)
 
-        # ===== Firmware Selection =====
-        self.fw_frame = ctk.CTkFrame(self)
-        self.fw_frame.pack(fill="x", pady=5, padx=20)
-        ctk.CTkLabel(self.fw_frame, text="Firmware:").pack(side="left", padx=(5,2))
-        self.fw_entry = ctk.CTkEntry(self.fw_frame, textvariable=self.selected_firmware)
-        self.fw_entry.pack(side="left", fill="x", expand=True, padx=5)
-        browse_fw = ctk.CTkButton(self.fw_frame, text="Select File", command=self.choose_firmware)
-        browse_fw.pack(side="right", padx=5)
+        # ================= FILE SELECTORS =================
+        self.create_file_selector("  Bootloader", self.selected_bootloader, self.choose_bootloader)
+        self.create_file_selector("   Partition   ", self.selected_partition, self.choose_partition)
+        self.create_file_selector("  OTA Data  ", self.selected_OTA, self.choose_OTA)
+        self.create_file_selector("  Firmware  ", self.selected_firmware, self.choose_firmware)
 
         # ===== SPIFFS Selection + Address in same row =====
         self.spiffs_frame = ctk.CTkFrame(self)
@@ -218,17 +218,28 @@ class ESPProgrammerFrame(ctk.CTkFrame):
         self.spiffs_addr_entry.pack(side="left", padx=(0,5))
         ctk.CTkLabel(self.spiffs_frame, text="SPIFFS File:").pack(side="left", padx=(5,2))
         self.spiffs_entry = ctk.CTkEntry(self.spiffs_frame, textvariable=self.selected_spiffs)
-        self.spiffs_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self.spiffs_entry.pack(side="left", fill="x", expand=True, padx=10)
         browse_spiffs = ctk.CTkButton(self.spiffs_frame, text="Select File", command=self.choose_spiffs)
-        browse_spiffs.pack(side="right", padx=5)
+        # browse_spiffs.pack(side="right", padx=5)
+        browse_spiffs.pack(side="right")
 
         # ===== Program Button =====
-        program_btn = ctk.CTkButton(self, text="Program", command=self.program_device)
-        program_btn.pack(fill="x", pady=(15,15), padx=20)
+        button_frame = ctk.CTkFrame(self)
+        button_frame.pack(fill="x", pady=(0,10), padx=10)
+
+        program_btn = ctk.CTkButton(button_frame, text="Program", command=self.program_device)
+        program_btn.pack(side="left", fill="x", expand=True, padx=5)
+
+        erase_btn = ctk.CTkButton(button_frame, text="Erase Flash", command=self.erase_flash, fg_color="red")
+        erase_btn.pack(side="right", fill="x", expand=True, padx=5)
 
         # ===== Log Textbox =====
         self.log_textbox = ctk.CTkTextbox(self)
         self.log_textbox.pack(fill="both", expand=True, pady=10, padx=20)
+        self.log_textbox.focus_set()
+        self.log_textbox.bind("<Control-c>", self.copy_selected_text)
+        self.log_textbox.bind("<Control-C>", self.copy_selected_text)
+
         self.log_textbox.tag_config("COMPLET", foreground="green")
         self.log_textbox.tag_config("stderr", foreground="red")
         self.log_textbox.tag_config("info", foreground="cyan")
@@ -245,6 +256,14 @@ class ESPProgrammerFrame(ctk.CTkFrame):
         ports = [port.device for port in serial.tools.list_ports.comports()]
         return ports if ports else ["No Ports"]
 
+    def copy_selected_text(self, event=None):
+        try:
+            selected = self.log_textbox.get("sel.first", "sel.last")
+            self.clipboard_clear()
+            self.clipboard_append(selected)
+        except:
+            pass
+
 
     def refresh_ports(self):
         ports = self.get_ports()
@@ -254,24 +273,110 @@ class ESPProgrammerFrame(ctk.CTkFrame):
             self.log_textbox.see("end")
             self.update()
 
+    # =====================================================
+    #   FILE PICKERS
+    # =====================================================
+    def create_file_selector(self, label, var, command):
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="x", padx=20, pady=5)
+
+        ctk.CTkLabel(frame, text=f"{label}").pack(side="left")
+        ctk.CTkEntry(frame, textvariable=var, width=350).pack(side="left",fill="x", expand=True, padx=10)
+        ctk.CTkButton(frame, text="Select", command=command).pack(side="right")
+
+
     def choose_firmware(self):
-        file_path = filedialog.askopenfilename(filetypes=[("BIN files", "*.bin")])
-        if file_path:
-            self.selected_firmware.set(file_path)
+        f = filedialog.askopenfilename(filetypes=[("BIN Files", "firmware*.bin")])
+        if f: self.selected_firmware.set(f)
+
+    def choose_bootloader(self):
+        f = filedialog.askopenfilename(filetypes=[("BIN Files", "bootloader*.bin")])
+        if f: self.selected_bootloader.set(f)
+
+    def choose_OTA(self):
+        f = filedialog.askopenfilename(filetypes=[("BIN Files", "*.bin")])
+        if f: self.selected_OTA.set(f)
+
+    def choose_partition(self):
+        f = filedialog.askopenfilename(filetypes=[("BIN Files", "partition*.bin")])
+        if f: self.selected_partition.set(f)
 
     def choose_spiffs(self):
-        file_path = filedialog.askopenfilename(filetypes=[("BIN files", "*.bin")])
+        file_path = filedialog.askopenfilename(filetypes=[("BIN files", "spiffs*.bin")])
         if file_path:
             self.selected_spiffs.set(file_path)
 
     def clear_log(self):
         self.log_textbox.delete("1.0", "end")
 
-    # ---------------- Programming ----------------
-    def program_device(self):
+    def erase_flash(self):
+        self.clear_log()
         chip = self.selected_chip.get()
-        baud = self.selected_baud.get()
         port = self.selected_port.get()
+
+        available_ports = self.get_ports()
+        if not port or port == "No Ports":
+            if available_ports == "No Ports" :
+                messagebox.showwarning("Warning", "No COM ports found!")
+                return
+            else:
+                port = available_ports[0]
+                self.log_textbox.insert("end", f"⚡ No port selected, using {port} automatically.\n", "info")
+                self.log_textbox.see("end")
+                self.update()
+
+        cmd = [
+        sys.executable, "-u", "-m", "esptool",
+        "--chip", chip.lower(),
+        "--port", port,
+        "erase-flash"
+        ]
+
+        try:
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=0
+            )
+
+            # --- حلقه خواندن زنده خروجی ---
+            for line in iter(process.stdout.readline, ''):
+                if line.strip():
+                    tag = "stdout"
+                    low = line.lower()
+
+                    if "error" in low or "failed" in low:
+                        tag = "stderr"
+                    elif "done" in low or "success" in low:
+                        tag = "success"
+
+                    self.log_textbox.insert("end", line, tag)
+                    self.log_textbox.see("end")
+                    self.update()  # به‌روز کردن GUI برای نمایش آنی
+
+            process.stdout.close()
+            return_code = process.wait()  # ❗ خارج از حلقه قرار می‌گیرد
+
+            # --- بررسی نتیجه ---
+            if return_code != 0:
+                self.log_textbox.insert("end", "❌ erase_flash failed\n", "stderr")
+                self.log_textbox.see("end")
+                messagebox.showerror("Error", "erase_flash failed ❌")
+            else:
+                self.log_textbox.insert("end", "✅ erase_flash completed successfully\n", "COMPLET")
+                self.log_textbox.see("end")
+
+        except Exception as e:
+            self.log_textbox.insert("end", f"❌ Error: {e}\n", "stderr")
+            messagebox.showerror("Error", str(e))
+    
+    def program_device(self):
+        self.clear_log()
+        chip = self.selected_chip.get()
+        port = self.selected_port.get()
+        baud = self.selected_baud.get()
         firmware = self.selected_firmware.get()
         spiffs = self.selected_spiffs.get()
         spiffs_addr = self.selected_spiffs_addr.get()
@@ -279,73 +384,122 @@ class ESPProgrammerFrame(ctk.CTkFrame):
         # Auto-select port if not chosen
         available_ports = self.get_ports()
         if not port or port == "No Ports":
-            if available_ports:
+            if available_ports == "No Ports" :
+                messagebox.showwarning("Warning", "No COM ports found!")
+                return
+            else:
                 port = available_ports[0]
                 self.log_textbox.insert("end", f"⚡ No port selected, using {port} automatically.\n", "info")
                 self.log_textbox.see("end")
                 self.update()
+         
+        # لیست نهایی شامل فلش‌های پشت‌سرهم
+        flash_args = []
+
+        # ============= ESP32 =============
+        if chip == "ESP32":
+
+            # Bootloader
+            if self.selected_bootloader.get():
+                flash_args += ["0x1000", self.selected_bootloader.get()]
             else:
-                messagebox.showwarning("Warning", "No COM ports found!")
+                messagebox.showwarning("Warning"," bootloader files dont selected!")
+                return
+            # Partition
+            if self.selected_partition.get():
+                flash_args += ["0x8000", self.selected_partition.get()]
+            else:
+                messagebox.showwarning("Warning", " partition files dont selected!")
                 return
 
-        # Prepare commands
-        commands = []
-        if firmware and os.path.exists(firmware):
-            fw_addr = "0x1000" if chip == "ESP32" else "0x00000"
-            commands.append([fw_addr, firmware])
-        if spiffs and os.path.exists(spiffs):
-            if not spiffs_addr:
-                spiffs_addr = "0x290000" if chip == "ESP32" else "0x7C000"
-            commands.append([spiffs_addr, spiffs])
+            # OTA
+            if self.selected_OTA.get():
+                flash_args += ["0xE000", self.selected_OTA.get()]
 
-        if not commands:
-            messagebox.showwarning("Warning", "Please select at least Firmware or SPIFFS file!")
+            # Firmware
+            if firmware:
+                flash_args += ["0x10000", firmware]
+
+            # SPIFFS
+            if spiffs:
+                addr = spiffs_addr if spiffs_addr else "0x290000"
+                flash_args += [addr, spiffs]
+
+        # ============= ESP8266 =============
+        else:
+            # # Bootloader ESP8266
+            # if self.selected_bootloader.get():
+            #     flash_args += ["0x00000", self.selected_bootloader.get()]
+
+            # Firmware
+            if firmware:
+                flash_args += ["0x00000", firmware]
+
+            # SPIFFS
+            if spiffs:
+                addr = spiffs_addr if spiffs_addr else "0x7C000"
+                flash_args += [addr, spiffs]
+
+        # اگر هیچ فایلی انتخاب نشده بود
+        if not flash_args:
+            messagebox.showwarning("Warning","No files selected!")
             return
 
-        # Execute esptool with live log
-        for addr, file_path in commands:
-            command = [
-                "python", "-u", "-m", "esptool",
-                "--chip", chip.lower(),
-                "--port", port,
-                "--baud", baud,
-                "write_flash",
-                "--flash_size=detect",
-                addr, file_path
-            ]
+        # اجرای یک‌بارِ esptool با همه فایل‌ها
+        cmd = [
+            sys.executable, "-u", "-m", "esptool",
+            "--chip", chip.lower(),
+            "--port", port,
+            "--baud", baud,
+            "write-flash", "-z"
+        ] + flash_args
 
-            self.log_textbox.insert("end", f"Running command:\n{' '.join(command)}\n\n", "info")
-            self.log_textbox.see("end")
-            self.update()
+        self.log_textbox.insert("end", f"Running command:\n{' '.join(cmd)}\n\n", "info")
+        self.log_textbox.see("end")
+        self.update()
 
-            try:
-                process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-                for line in iter(process.stdout.readline, ''):
-                    if line:
-                        color_tag = "stdout"
-                        if "error" in line.lower() or "failed" in line.lower():
-                            color_tag = "stderr"
-                        self.log_textbox.insert("end", line, color_tag)
-                        self.log_textbox.see("end")
-                        self.update()
+        try:
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=0
+            )
 
-                process.wait()
-                if process.returncode != 0:
-                    self.log_textbox.insert("end", f"❌ Programming failed for {os.path.basename(file_path)}\n", "stderr")
-                    messagebox.showerror("Error", f"Programming failed for {os.path.basename(file_path)} ❌")
-                    return
-                else:
-                    self.log_textbox.insert("end", f"✅ Programming completed for {os.path.basename(file_path)}\n\n", "COMPLET")
+            # --- حلقه خواندن زنده خروجی ---
+            for line in iter(process.stdout.readline, ''):
+                if line.strip():
+                    tag = "stdout"
+                    low = line.lower()
+
+                    if "error" in low or "failed" in low:
+                        tag = "stderr"
+                    elif "done" in low or "success" in low:
+                        tag = "success"
+
+                    self.log_textbox.insert("end", line, tag)
                     self.log_textbox.see("end")
-                    self.update()
+                    self.update()  # به‌روز کردن GUI برای نمایش آنی
 
-            except Exception as e:
-                self.log_textbox.insert("end", str(e), "stderr")
-                messagebox.showerror("Error", str(e))
-                return
+            process.stdout.close()
+            return_code = process.wait()  # ❗ خارج از حلقه قرار می‌گیرد
 
-    def start_program_shortcut(self, event):
-        self.program_device()
+            # --- بررسی نتیجه ---
+            if return_code != 0:
+                self.log_textbox.insert("end", "❌ Programming failed\n", "stderr")
+                self.log_textbox.see("end")
+                messagebox.showerror("Error", "Programming failed ❌")
+            else:
+                self.log_textbox.insert("end", "✅ Programming completed successfully\n", "COMPLET")
+                self.log_textbox.see("end")
+
+        except Exception as e:
+            self.log_textbox.insert("end", f"❌ Error: {e}\n", "stderr")
+            messagebox.showerror("Error", str(e))
+
+
+
 
 class SerialMonitorFrame(ctk.CTkFrame):
     def __init__(self, master, *args, **kwargs):
@@ -378,6 +532,10 @@ class SerialMonitorFrame(ctk.CTkFrame):
 
         self.log_textbox = ctk.CTkTextbox(self)
         self.log_textbox.pack(fill="both", expand=True, pady=10, padx=10)
+        self.log_textbox.focus_set()
+        self.log_textbox.bind("<Control-c>", self.copy_selected_text)
+        self.log_textbox.bind("<Control-C>", self.copy_selected_text)
+
         self.log_textbox.tag_config("info", foreground="Green")
         self.log_textbox.tag_config("errore", foreground="Red")
         self.log_textbox.tag_config("sent", foreground="Blue")
@@ -396,6 +554,14 @@ class SerialMonitorFrame(ctk.CTkFrame):
     def get_ports(self):
         ports = [port.device for port in serial.tools.list_ports.comports()]
         return ports if ports else ["No Ports"]
+
+    def copy_selected_text(self, event=None):
+        try:
+            selected = self.log_textbox.get("sel.first", "sel.last")
+            self.clipboard_clear()
+            self.clipboard_append(selected)
+        except:
+            pass
 
     def refresh_ports(self):
         ports = self.get_ports()
