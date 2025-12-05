@@ -326,7 +326,7 @@ class ESPProgrammerFrame(ctk.CTkFrame):
                 self.update()
 
         cmd = [
-        sys.executable, "-u", "-m", "esptool",
+        "python", "-u", "-m", "esptool",
         "--chip", chip.lower(),
         "--port", port,
         "erase-flash"
@@ -338,7 +338,8 @@ class ESPProgrammerFrame(ctk.CTkFrame):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                bufsize=0
+                bufsize=0,
+                creationflags=CREATE_NO_WINDOW
             )
 
             # --- حلقه خواندن زنده خروجی ---
@@ -447,7 +448,7 @@ class ESPProgrammerFrame(ctk.CTkFrame):
 
         # اجرای یک‌بارِ esptool با همه فایل‌ها
         cmd = [
-            sys.executable, "-u", "-m", "esptool",
+            "python", "-u", "-m", "esptool",
             "--chip", chip.lower(),
             "--port", port,
             "--baud", baud,
@@ -464,7 +465,8 @@ class ESPProgrammerFrame(ctk.CTkFrame):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                bufsize=0
+                bufsize=0,
+                creationflags=CREATE_NO_WINDOW
             )
 
             # --- حلقه خواندن زنده خروجی ---
